@@ -13,7 +13,7 @@ from tessella import llm
 from tessella.config import ModelSettings, Settings
 from tessella.investigate import test_source, vision
 from tessella.llm import local as local_llm
-from tessella.models import Case, Category, Evidence, EvidenceKind, Origin
+from tessella.models import Case, Category, Evidence, EvidenceKind, Origin, Verdict
 from tessella.verdict import agent, pack, prompts
 
 OLLAMA = "http://127.0.0.1:11435"
@@ -169,7 +169,7 @@ def test_two_step_classifies_then_writes_the_ticket(tmp_path, monkeypatch):
 def test_no_ticket_call_for_flaky_or_unknown(tmp_path, monkeypatch):
     """No ticket fields are asked for a failure that gets no draft, such as an environment problem."""
     call, sent = _replies(json.dumps({"category": "environment", "confidence": 0.95,
-                                      "root_cause": "DNS down", "evidence_used": [0]}))
+                                      "root_cause": "DNS down", "evidence_used": [0, 1]}))
     monkeypatch.setattr(llm, "_ask_model", call)
     assert agent.decide(_case(), _settings(tmp_path)).category == Category.environment
     assert len(sent) == 1
@@ -186,10 +186,11 @@ def test_one_step_asks_for_everything_at_once(tmp_path, monkeypatch):
 
 # --- agreement voting -----------------------------------------------------------------
 
-def _verdict(category, confidence):
-    """A reader reply naming this category and confidence."""
+def _verdict(category, confidence, cited=(0, 1)):
+    """A reader reply naming this category and confidence, citing the report and the re-run
+    unless `cited` says otherwise."""
     return json.dumps({"category": category, "confidence": confidence, "root_cause": "x",
-                       "evidence_used": [0]})
+                       "evidence_used": list(cited)})
 
 
 def test_borderline_verdict_is_voted_and_agreement_lifts_it(tmp_path, monkeypatch):
@@ -220,6 +221,47 @@ def test_confident_verdict_is_not_voted(tmp_path, monkeypatch):
     monkeypatch.setattr(llm, "_ask_model", call)
     agent.decide(_case(), _settings(tmp_path))
     assert [s["temperature"] for s in sent] == [0, 0]
+
+
+# --- calibration ----------------------------------------------------------------------
+
+def _cited(*indexes):
+    """A confident product-bug verdict citing these evidence numbers."""
+    return Verdict(category=Category.product_bug, confidence=0.95, root_cause="x",
+                   evidence_used=list(indexes))
+
+
+def test_a_verdict_backed_only_by_the_test_is_capped_inside_the_unsure_band():
+    """Citing only the test's report, a 0.95 verdict drops to min_confidence plus half the vote
+    margin, which still counts as unsure."""
+    reader = ModelSettings(name="m", min_confidence=0.6, vote_margin=0.2)
+    capped = agent.cap_when_only_the_test_backs_it(_cited(0), _case(), reader)
+    assert capped.confidence == 0.7 and agent.unsure(capped, reader)
+
+
+def test_a_verdict_citing_evidence_from_outside_the_test_keeps_its_confidence():
+    """A verdict that also cites a re-run is not capped."""
+    reader = ModelSettings(name="m")
+    assert agent.cap_when_only_the_test_backs_it(_cited(0, 1), _case(), reader).confidence == 0.95
+
+
+def test_agreeing_votes_on_thin_evidence_do_not_lift_the_cap(tmp_path, monkeypatch):
+    """A sure-sounding verdict that cites only the report is voted on, and three agreeing votes
+    still leave it at the cap."""
+    report_only = _verdict("test_bug", 0.95, cited=[0])
+    call, sent = _replies(report_only, report_only, report_only, FIELDS)
+    monkeypatch.setattr(llm, "_ask_model", call)
+    settings = _settings(tmp_path, investigate_steps=0, min_confidence=0.6, vote_margin=0.2)
+    v = agent.decide(_case(), settings)
+    assert [s["temperature"] for s in sent[:3]] == [0, agent.VOTE_TEMPERATURE, agent.VOTE_TEMPERATURE]
+    assert v.category == Category.test_bug and v.confidence == 0.7
+
+
+def test_both_reader_prompts_carry_the_judging_rules_and_the_confidence_scale():
+    """The two-step and one-step prompts share one set of judging rules and one confidence scale."""
+    for system in (prompts.CLASSIFY_SYSTEM, prompts.SYSTEM):
+        assert "Call it test_bug only when the evidence shows the test itself is broken" in system
+        assert "0.6 to 0.75 when only the test and its error message support it" in system
 
 
 # --- reply cache ----------------------------------------------------------------------

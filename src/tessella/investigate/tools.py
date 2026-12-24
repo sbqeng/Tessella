@@ -10,6 +10,7 @@ no log tool without logs, no diff outside git, no close-up without a screenshot.
 from __future__ import annotations
 
 import threading
+from pathlib import Path
 
 from tessella.config import Settings
 from tessella.investigate import git_diff, test_source
@@ -38,9 +39,13 @@ DESCRIPTIONS = {
 
 
 def _green(settings: Settings) -> str | None:
-    """The commit to diff against: inputs.green_ref, or the last triage that saw no failures."""
+    """The commit to diff against: inputs.green_ref, or the last triage that saw no failures.
+    A store that does not exist yet has no green run, and is not created just to ask (eval must
+    leave no store behind)."""
     if settings.inputs.green_ref:
         return settings.inputs.green_ref
+    if not Path(settings.storage.path).exists():
+        return None
     return Store(settings.storage.path).last_green_commit()
 
 

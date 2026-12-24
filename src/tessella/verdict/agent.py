@@ -6,6 +6,8 @@ min_confidence becomes `unknown` and is shown in the queue, never drafted.
 The reader replies against a JSON schema (enforced by local servers), with one repair
 retry. By default it classifies first and writes ticket fields in a second call, only for
 product and test bugs. A verdict near min_confidence is sampled again and the majority wins.
+A verdict backed only by the test's own report and source is capped inside that band, so the
+reader investigates and votes before such a verdict is trusted.
 """
 
 from __future__ import annotations
@@ -29,6 +31,19 @@ from tessella.verdict.budget import Budget, BudgetExceeded
 from tessella.verdict.pack import budget_chars
 
 VOTE_TEMPERATURE = 0.7  # enough spread to show whether the first answer was a coin toss
+# Evidence that only repeats what the test says: the report's error and the test's own source.
+TEST_SIDE = frozenset({EvidenceKind.report, EvidenceKind.test_source})
+
+
+def cap_when_only_the_test_backs_it(verdict: Verdict, case: Case, reader: ModelSettings) -> Verdict:
+    """A verdict that cites nothing but the test's own report and source, capped just inside the
+    unsure band (min_confidence + half the vote margin). Small models say 0.95 whatever backs
+    them; the cap makes the reader look for more evidence and vote before it is trusted."""
+    cited = {case.evidence[i].kind for i in verdict.evidence_used if 0 <= i < len(case.evidence)}
+    ceiling = round(reader.min_confidence + reader.vote_margin / 2, 2)
+    if cited - TEST_SIDE or verdict.confidence <= ceiling:
+        return verdict
+    return verdict.model_copy(update={"confidence": ceiling})
 
 
 def enforce(v: Verdict, case: Case, min_confidence: float) -> Verdict:
@@ -115,7 +130,9 @@ class _Reader:
         request = llm.Prompt(system, pack, _data_classes(self.case), temperature=temperature)
         reply, raw, tokens = llm.complete_json("reader", self.settings, request, schema, prompts.coerce)
         self.budget.spend(tokens)
-        return (Verdict(**reply.model_dump()) if reply else None), raw
+        if reply is None:
+            return None, raw
+        return cap_when_only_the_test_backs_it(Verdict(**reply.model_dump()), self.case, self.model), raw
 
     def judge(self, rerun: bool) -> Verdict:
         """Ask, investigate while unsure, and vote: the reader's verdict, checked by `enforce`."""
@@ -124,7 +141,9 @@ class _Reader:
             return Verdict(category=Category.unknown, confidence=0.0,
                            root_cause=f"Unparseable model reply: {raw[:200]}")
         verdict = self.investigate(first, rerun)
-        return enforce(self.vote(verdict), self.case, self.model.min_confidence)
+        # Agreeing samples of the same thin evidence are not proof: cap the majority's lift too.
+        voted = cap_when_only_the_test_backs_it(self.vote(verdict), self.case, self.model)
+        return enforce(voted, self.case, self.model.min_confidence)
 
     def vote(self, first: Verdict) -> Verdict:
         """Ask again when the first answer sits near the threshold, and let the majority win."""

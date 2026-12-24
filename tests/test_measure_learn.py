@@ -258,7 +258,11 @@ def _eval_setup(tmp_path, monkeypatch, replies):
                                "suggested_fix": ""}), 1
         return replies(ms.name, user), 1
     monkeypatch.setattr(llm, "_ask_model", call)
-    return _settings(tmp_path, embedder=False), calls
+    settings = _settings(tmp_path, embedder=False)
+    # The fake failures carry only a report, so the reader's verdicts are capped as thin; with no
+    # investigation or vote each question is one call, which these tests count.
+    settings.models.reader.votes, settings.models.reader.investigate_steps = 1, 0
+    return settings, calls
 
 
 def _reply(category, confidence=0.95, root="Refund lookup crashes"):
