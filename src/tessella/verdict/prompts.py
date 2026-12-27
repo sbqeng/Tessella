@@ -61,6 +61,9 @@ reads like a scanner false positive."""
 
 # Small models side with the test's code they can read over the application they cannot, and
 # say 0.95 whatever backs them; these rules and the confidence scale below correct for that.
+# The scale still names a re-run and the screenshot as outside evidence on purpose: telling
+# qwen3.5:4b they do not show whose fault a failure is made it side with the application in the
+# eval (69% against 77%). agent.cap_when_nothing_says_whose_fault lowers that confidence in code.
 _JUDGING = """How to judge:
 - The test's name, docstring and assertion state what the application should do. When the
   application does something else, that difference is the bug: product_bug.
@@ -72,9 +75,8 @@ _JUDGING = """How to judge:
   asserts."""
 
 _CONFIDENCE = """confidence: 0 to 1.
-- 0.9 or more only when evidence from the application's side confirms whose fault it is: a
-  backend log line or traceback, or a git diff. A re-run that failed every time, or what the
-  screenshot shows, proves the failure is real, not whose fault it is.
+- 0.9 or more only when evidence from outside the test confirms it: a backend log line or
+  traceback, a re-run, a git diff, or what the screenshot shows.
 - 0.6 to 0.75 when only the test and its error message support it.
 - Below 0.6 means you are guessing."""
 
