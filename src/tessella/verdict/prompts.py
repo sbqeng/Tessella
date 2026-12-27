@@ -72,8 +72,9 @@ _JUDGING = """How to judge:
   asserts."""
 
 _CONFIDENCE = """confidence: 0 to 1.
-- 0.9 or more only when evidence from outside the test confirms it: a backend log line or
-  traceback, a re-run, a git diff, or what the screenshot shows.
+- 0.9 or more only when evidence from the application's side confirms whose fault it is: a
+  backend log line or traceback, or a git diff. A re-run that failed every time, or what the
+  screenshot shows, proves the failure is real, not whose fault it is.
 - 0.6 to 0.75 when only the test and its error message support it.
 - Below 0.6 means you are guessing."""
 

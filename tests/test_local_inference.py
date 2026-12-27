@@ -11,6 +11,7 @@ from PIL import Image
 
 from tessella import llm
 from tessella.config import ModelSettings, Settings
+from tessella.investigate import rerun as rerun_module
 from tessella.investigate import test_source, vision
 from tessella.llm import local as local_llm
 from tessella.models import Case, Category, Evidence, EvidenceKind, Origin, Verdict
@@ -262,6 +263,64 @@ def test_both_reader_prompts_carry_the_judging_rules_and_the_confidence_scale():
     for system in (prompts.CLASSIFY_SYSTEM, prompts.SYSTEM):
         assert "Call it test_bug only when the evidence shows the test itself is broken" in system
         assert "0.6 to 0.75 when only the test and its error message support it" in system
+
+
+def test_a_final_verdict_backed_by_a_consistent_rerun_is_capped_without_another_call(tmp_path, monkeypatch):
+    """A sure verdict citing the report and a re-run that failed every time ends at the
+    unconfirmed ceiling, and the reader is not asked again: one classify call, one ticket call."""
+    call, sent = _replies(_verdict("product_bug", 0.95), FIELDS)
+    monkeypatch.setattr(llm, "_ask_model", call)
+    v = agent.decide(_case(), _settings(tmp_path))
+    assert v.confidence == agent.UNCONFIRMED_CEILING and len(sent) == 2
+
+
+def test_a_backend_log_line_lifts_the_unconfirmed_cap():
+    """A verdict that also cites a backend log line keeps its confidence: the log comes from the
+    application's side."""
+    log = Evidence(kind=EvidenceKind.log, summary="KeyError in refund()", excerpt="KeyError")
+    case = _case()
+    case.evidence.append(log)
+    assert agent.cap_when_nothing_says_whose_fault(_cited(1, 2), case).confidence == 0.95
+
+
+def test_a_screenshot_description_alone_does_not_confirm_whose_fault_it_is():
+    """A verdict citing only another model's description of the screenshot is capped."""
+    shot = Evidence(kind=EvidenceKind.screenshot, summary="A dialog covers the cart")
+    case = _case()
+    case.evidence.append(shot)
+    capped = agent.cap_when_nothing_says_whose_fault(_cited(2), case)
+    assert capped.confidence == agent.UNCONFIRMED_CEILING
+
+
+def test_only_a_rerun_that_failed_every_time_counts_as_a_consistent_failure():
+    """A re-run that failed every time is recognised; one that passed some runs, or a detailed
+    re-run, is not."""
+    def rerun(summary):
+        """Re-run evidence with this summary."""
+        return Evidence(kind=EvidenceKind.rerun, summary=summary)
+    assert rerun_module.failed_every_rerun(rerun(f"Failed on all 3 re-runs: {rerun_module.CONSISTENT_FAILURE}"))
+    assert not rerun_module.failed_every_rerun(rerun("Passed 1 of 3 re-runs: flaky"))
+    assert not rerun_module.failed_every_rerun(rerun("Re-run with detailed output: failed"))
+
+
+def test_the_screenshot_question_asks_for_a_description_not_a_diagnosis():
+    """The screenshot question asks what is visible and tells the model not to say whose fault
+    the failure is."""
+    assert "explains the failure" not in vision.PROMPT
+    assert "Do not explain the failure" in vision.PROMPT
+
+
+def test_the_close_up_question_carries_the_same_rule(tmp_path, monkeypatch):
+    """The investigator's close-up of a screenshot region asks the vision model the same way: what
+    is visible, not whose fault the failure is."""
+    shot = tmp_path / "shot.png"
+    Image.new("RGB", (120, 80), "white").save(shot)
+    settings = _settings(tmp_path)
+    settings.models.vision = ModelSettings(provider="ollama_chat", name="qwen3.5:4b", base_url=OLLAMA)
+    call, sent = _replies("A cart page with one line and an Undo button.")
+    monkeypatch.setattr(llm, "_ask_model", call)
+    found = vision.describe_region(_case(screenshots=[str(shot)]), settings, "top", out_dir=tmp_path / "v")
+    assert found is not None and "Do not explain the failure" in json.dumps(sent[0]["messages"])
 
 
 # --- reply cache ----------------------------------------------------------------------
