@@ -19,6 +19,8 @@ shop, and checks what comes out. Four rounds of this found three real bugs in on
 
 ## One round
 
+0. **Have the shop.** If `examples/demo_shop` is missing, run `bash scripts/get-demo-shop.sh`, then
+   `cp demo/tessella.example.yaml examples/demo_shop/tessella.yaml` (only when that file does not exist yet).
 1. **Save the demo database** so the round can be undone:
    `cp examples/demo_shop/.tessella/tessella.sqlite <scratch folder>/demo-before.sqlite`
 2. **Run the suite** (writes the Allure report Tessella reads):

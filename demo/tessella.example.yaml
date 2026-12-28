@@ -1,4 +1,6 @@
-# Tessella settings for the Mosaic Market demo. Run tessella from this folder.
+# Tessella settings for Mosaic Market, the demo shop (github.com/sbqeng/mosaic-market).
+# Fetch the shop with scripts/get-demo-shop.sh, copy this file to examples/demo_shop/tessella.yaml
+# and run tessella from that folder.
 inputs:
   # Only the Allure report: junit.xml holds the same failures and would make duplicates.
   reports: ["reports/allure-report"]

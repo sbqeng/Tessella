@@ -72,7 +72,7 @@ def private_emails(base: str) -> list[str]:
 
 def defect_hints(base: str) -> list[str]:
     """Added lines that hint at the demo shop's defects: the answer key lives outside the repo."""
-    return [f"{path}: {text.strip()[:80]}" for path, text in added_lines(base, "examples", "README.md", "docs")
+    return [f"{path}: {text.strip()[:80]}" for path, text in added_lines(base, "demo", "README.md", "docs")
             if DEFECT_HINTS.search(text)]
 
 

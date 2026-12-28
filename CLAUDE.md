@@ -1,8 +1,11 @@
 # CLAUDE.md
 
 Guidance for working in this repository. Tessella is the product — a local quality
-investigator that triages test failures and drafts bug tickets. The test suites under
-`examples/` are fixtures/targets, not the product.
+investigator that triages test failures and drafts bug tickets. The demo shop, Mosaic Market,
+is the application under test and lives in its own repository
+([sbqeng/mosaic-market](https://github.com/sbqeng/mosaic-market)), which knows nothing of
+Tessella: `scripts/get-demo-shop.sh` fetches it into the git-ignored `examples/demo_shop`, and
+Tessella's settings for it are `demo/tessella.example.yaml`.
 
 ## Environment
 
@@ -104,7 +107,7 @@ filed without approval. A failure with no verdict yet (e.g.
 
 ## Reports
 
-The demo suite (`examples/demo_shop`) uses Allure. `run_suite.sh` writes
+The demo suite (fetched into `examples/demo_shop`) uses Allure. `run_suite.sh` writes
 `reports/allure-results` then generates `reports/allure-report` (carrying history forward
 for flaky/trend charts), which `tessella.yaml`'s `inputs.reports` points at. Tessella's
 collectors also read Playwright HTML, pytest-html, and JUnit — see `collect/`.

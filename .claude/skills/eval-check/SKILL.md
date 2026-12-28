@@ -22,6 +22,7 @@ the reply cache unless `--cache`. A prompt change that lowers the score is a reg
 ## Run
 
 ```bash
+bash scripts/get-demo-shop.sh                   # once: the shop, then copy demo/tessella.example.yaml in
 cd examples/demo_shop
 ../../venv/bin/tessella eval --golden <path to the golden file>             # one run
 ../../venv/bin/tessella eval --golden <golden> --model qwen3.5:4b --runs 3  # compare, repeat
