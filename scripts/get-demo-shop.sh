@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 
 SHOP_URL="https://github.com/sbqeng/mosaic-market"
 # Keep in step with the shop's ref in .github/workflows/ci.yml.
-SHOP_REF="5182c8fb8f253837094cf17f23f0b29b40b3d0fb"
+SHOP_REF="e09597df71e8a5c5fbcc3c8dbd27f055e91a6f9a"
 FOLDER="examples/demo_shop"
 
 ref="${1:-$SHOP_REF}"

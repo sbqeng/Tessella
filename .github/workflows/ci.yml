@@ -50,7 +50,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: sbqeng/mosaic-market
-          ref: 5182c8fb8f253837094cf17f23f0b29b40b3d0fb
+          ref: e09597df71e8a5c5fbcc3c8dbd27f055e91a6f9a
           path: examples/demo_shop
       - working-directory: examples/demo_shop
         env:
