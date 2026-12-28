@@ -2,7 +2,7 @@
 not the user's shared ~/.ollama, so a project's model footprint stays with it.
 
 The project is found from wherever Tessella runs: the nearest folder, upward, whose
-`.tessella/models` exists. So `examples/demo_shop` inside the repository uses the
+`.tessella/models` exists. So the demo shop fetched into `examples/demo_shop` uses the
 repository's models and the same server, instead of starting a second copy.
 """
 

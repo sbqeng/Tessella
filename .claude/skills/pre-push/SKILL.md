@@ -26,7 +26,7 @@ It prints one line per check and ends with `READY TO PUSH` or `NOT READY`.
 | no tessella.yaml edited | the user's own config was not changed (see `config-hands-off`) |
 | commits use a noreply email | no commit carries a personal address |
 | no personal email added | no `@gmail.com` style address was added to any file |
-| no hint about demo shop defects | no "planted bug" style wording in `examples/`, README or docs: the answer key lives outside the repository |
+| no hint about demo shop defects | no "planted bug" style wording in `demo/`, README or docs (the shop's own repository keeps the same rule in its CLAUDE.md): the answer key lives outside the repository |
 | no localhost link in CI code | nothing in `src/tessella/ci` links to `localhost` or `127.0.0.1`: nobody else can open that from an email |
 
 ## When something fails

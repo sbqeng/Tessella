@@ -51,7 +51,7 @@ def test_the_older_single_model_block_still_loads(tmp_path):
 
 def test_the_shipped_example_configs_load():
     """The example configs shipped with Tessella load without errors."""
-    for path in ("tessella.example.yaml", "examples/demo_shop/tessella.example.yaml"):
+    for path in ("tessella.example.yaml", "demo/tessella.example.yaml"):
         config.load(path)
 
 

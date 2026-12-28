@@ -203,8 +203,8 @@ You need Python 3.12 and the [Allure command line](https://allurereport.org/docs
 ```bash
 git clone https://github.com/sbqeng/tessella && cd tessella
 python3 -m venv venv && source venv/bin/activate && pip install -e ".[all,dev]"
-cd examples/demo_shop && pip install -r requirements.txt
-playwright install chromium && cp tessella.example.yaml tessella.yaml
+bash scripts/get-demo-shop.sh && cp demo/tessella.example.yaml examples/demo_shop/tessella.yaml
+cd examples/demo_shop && pip install -r requirements.txt && playwright install chromium
 bash run_suite.sh && tessella triage --no-model --no-rerun && tessella queue
 ```
 
@@ -912,7 +912,8 @@ tessella/
 │   ├── runlog.py             a redacted log of every run in .tessella/logs
 │   └── words.py              small helpers for the sentences Tessella writes
 ├── tests/                    unit tests per stage, plus fixtures
-└── examples/demo_shop/       Mosaic Market: a tile shop and its test suite
+├── demo/                     Tessella's settings for the demo shop
+└── scripts/                  get-demo-shop.sh fetches Mosaic Market into examples/demo_shop
 ```
 
 </details>
@@ -1021,15 +1022,17 @@ blocked.
 <details>
 <summary><b>Try it on the demo shop</b></summary>
 
-`examples/demo_shop` is Mosaic Market, a small tile shop with test personas, a three-step
-checkout and a 95-test Playwright suite (API and UI). The suite writes an Allure report with a
-screenshot per UI test and a Playwright trace per UI test, and the shop writes a request log
-with tracebacks: everything Tessella reads. Copy its `tessella.example.yaml` to
-`tessella.yaml` first.
+[Mosaic Market](https://github.com/sbqeng/mosaic-market) is a small tile shop with test
+personas, a three-step checkout and a 95-test Playwright suite (API and UI), in its own
+repository. The suite writes an Allure report with a screenshot per UI test and a Playwright
+trace per UI test, and the shop writes a request log with tracebacks: everything Tessella reads.
+The shop knows nothing of Tessella; Tessella's settings for it are `demo/tessella.example.yaml`.
 
 The short path, from the repository root with the venv active:
 
 ```bash
+bash scripts/get-demo-shop.sh            # clones the shop into examples/demo_shop (git-ignored)
+cp demo/tessella.example.yaml examples/demo_shop/tessella.yaml
 cd examples/demo_shop
 pip install -r requirements.txt && playwright install chromium
 
@@ -1044,7 +1047,9 @@ tessella queue                           # review the drafts at http://localhost
 ```
 
 The full step-by-step guide (the shop in the browser, the trace viewer, probing, starting
-over, troubleshooting) is in [examples/demo_shop/README.md](examples/demo_shop/README.md).
+over, troubleshooting) is in [the shop's README](https://github.com/sbqeng/mosaic-market#readme).
+Tessella's CI runs this suite on every pull request, at the shop version pinned in
+`scripts/get-demo-shop.sh`.
 
 </details>
 
@@ -1371,7 +1376,7 @@ and nothing is filed without you. A rejection as a duplicate stays closed. Turn 
 
 **What happens to a decision committed from a draft.** A button like **No action needed** opens
 GitHub's new-file page with one small file, for example
-`examples/demo_shop/tessella-decisions/bff7717cd37d-80a118fc-no_action.json`:
+`tessella-decisions/bff7717cd37d-80a118fc-no_action.json`:
 
 ```json
 {

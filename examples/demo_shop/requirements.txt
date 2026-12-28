@@ -1,6 +1,0 @@
-# Mosaic Market demo shop and its test suite
-starlette>=0.37
-uvicorn>=0.29
-pytest>=8.0
-allure-pytest>=2.13
-pytest-playwright>=0.5

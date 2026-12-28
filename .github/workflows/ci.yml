@@ -45,13 +45,20 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: "22" }
       - run: npm install -g allure-commandline
+      # Mosaic Market, the application under test, at the version this repository is tested
+      # against (keep in step with SHOP_REF in scripts/get-demo-shop.sh).
+      - uses: actions/checkout@v4
+        with:
+          repository: sbqeng/mosaic-market
+          ref: e09597df71e8a5c5fbcc3c8dbd27f055e91a6f9a
+          path: examples/demo_shop
       - working-directory: examples/demo_shop
         env:
           SMTP_HOST: ${{ vars.SMTP_HOST }}
         run: |
           pip install -r requirements.txt
           playwright install --with-deps chromium
-          cp tessella.example.yaml tessella.yaml
+          cp ../../demo/tessella.example.yaml tessella.yaml
           sed -i "s/allow: \[\"127/allow: [\"api.github.com\", \"${SMTP_HOST:-api.github.com}\", \"127/" tessella.yaml
       - working-directory: examples/demo_shop
         run: |
