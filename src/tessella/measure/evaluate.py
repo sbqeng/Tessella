@@ -35,7 +35,7 @@ import yaml
 from tessella import collect, llm
 from tessella.cluster import cluster
 from tessella.config import Settings
-from tessella.investigate import gather
+from tessella.investigate import gather, vision
 from tessella.models import Case, Category, Verdict
 from tessella.safety.fail_open import contained, quietly
 from tessella.verdict import judging, prompts
@@ -77,8 +77,9 @@ def load_golden(path: str | Path) -> list[Golden]:
 
 
 def prompt_version() -> str:
-    """A short hash of every prompt the reader sees, so history shows when prompts changed."""
-    text = f"{prompts.CLASSIFY_SYSTEM}\n{prompts.TICKET_SYSTEM}\n{prompts.SYSTEM}"
+    """A short hash of every prompt the reader sees, and of the screenshot question whose answer
+    it reads as evidence, so history shows when prompts changed."""
+    text = f"{prompts.CLASSIFY_SYSTEM}\n{prompts.TICKET_SYSTEM}\n{prompts.SYSTEM}\n{vision.PROMPT}"
     return hashlib.sha256(text.encode()).hexdigest()[:12]
 
 

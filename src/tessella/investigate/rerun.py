@@ -82,11 +82,20 @@ def run_once(case: Case, command: str, cwd: str | Path | None = None, repo: str 
     return _run_test(command_line(command, test_id), cwd, env)
 
 
+CONSISTENT_FAILURE = "consistent failure"  # closes the summary of a test that failed every re-run
+
+
+def failed_every_rerun(evidence: Evidence) -> bool:
+    """Is this the re-run evidence of a test that failed every time? It shows the failure is real,
+    not whether the application or the test is at fault."""
+    return evidence.kind == EvidenceKind.rerun and evidence.summary.endswith(CONSISTENT_FAILURE)
+
+
 def _rerun_summary(results: list[bool]) -> str:
     """What the re-runs show: a consistent failure, all passed (flaky or environment), or flaky."""
     runs, passed = len(results), sum(results)
     if passed == 0:
-        return f"Failed on all {runs} re-runs: consistent failure"
+        return f"Failed on all {runs} re-runs: {CONSISTENT_FAILURE}"
     if passed == runs:
         return f"Passed on all {runs} re-runs: likely flaky or environment"
     return f"Passed {passed} of {runs} re-runs: flaky"

@@ -248,6 +248,15 @@ def test_rerun_tool_is_offered_only_when_reruns_are_on(tmp_path):
     assert "test_source" in tools.available(_case(), s)
 
 
+def test_building_the_tool_menu_creates_no_store(tmp_path):
+    """Looking for the last green run to offer the diff tool does not create a store that is not
+    there yet, so `tessella eval` leaves none behind."""
+    s = _reader_settings(tmp_path)
+    s.storage.path = str(tmp_path / "store.sqlite")
+    assert "git_diff" not in tools.available(_case(), s)
+    assert not (tmp_path / "store.sqlite").exists()
+
+
 def test_each_tool_on_the_menu_runs_by_its_name(tmp_path):
     """Every tool the model may pick is wired to code: the test source tool reads the test
     around the asked line, the re-run tool reports a run it could not start, and an unknown

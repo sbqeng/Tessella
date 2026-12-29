@@ -48,22 +48,46 @@ class FullVerdict(Classification, TicketFields):
     pass
 
 
-CLASSIFY_SYSTEM = """You are a senior SDET investigating a failed test or a probe finding.
-Classify it as exactly one of:
+_CATEGORIES = """Classify it as exactly one of:
 - product_bug: the application behaves wrongly; the test is right
-- test_bug: the test itself is wrong (stale locator, wrong assertion, too-tight timeout)
+- test_bug: the test itself is wrong (stale locator, wrong expected value, too-tight timeout)
 - environment: infrastructure was down or misconfigured
 - test_data: the data the test relied on was missing or wrong
 - flaky: it passes and fails without a code change
 - unknown: the evidence does not support a confident answer
 A probe finding comes from Schemathesis or OWASP ZAP: product_bug when the evidence shows the
 application misbehaving (a response that breaks its own API schema counts); unknown when it
-reads like a scanner false positive.
+reads like a scanner false positive."""
+
+# Small models side with the test's code they can read over the application they cannot, and
+# say 0.95 whatever backs them; these rules and the confidence scale below correct for that.
+# The scale still names a re-run and the screenshot as outside evidence on purpose: telling
+# qwen3.5:4b they do not show whose fault a failure is made it side with the application in the
+# eval (69% against 77%). agent.cap_when_nothing_says_whose_fault lowers that confidence in code.
+_JUDGING = """How to judge:
+- The test's name, docstring and assertion state what the application should do. When the
+  application does something else, that difference is the bug: product_bug.
+- Call it test_bug only when the evidence shows the test itself is broken: a locator that no
+  longer exists, an expected value the test computes or types wrongly, its own setup failing,
+  or a git diff showing the application changed on purpose. Describing what the application
+  does instead is not evidence that the test is wrong.
+- Before you say what the test expects, read its code again and describe what it really
+  asserts."""
+
+_CONFIDENCE = """confidence: 0 to 1.
+- 0.9 or more only when evidence from outside the test confirms it: a backend log line or
+  traceback, a re-run, a git diff, or what the screenshot shows.
+- 0.6 to 0.75 when only the test and its error message support it.
+- Below 0.6 means you are guessing."""
+
+CLASSIFY_SYSTEM = f"""You are a senior SDET investigating a failed test or a probe finding.
+{_CATEGORIES}
+{_JUDGING}
 Use ONLY the numbered evidence. Cite every evidence number you relied on in evidence_used.
 root_cause: one or two plain sentences naming the most likely cause.
-confidence: 0 to 1; below 0.6 means you are guessing.
-Reply with JSON only: {"category": ..., "confidence": ..., "root_cause": "...",
-"evidence_used": [numbers]}"""
+{_CONFIDENCE}
+Reply with JSON only: {{"category": ..., "confidence": ..., "root_cause": "...",
+"evidence_used": [numbers]}}"""
 
 TICKET_SYSTEM = """You write the fields of a bug ticket from a diagnosed test failure, in plain
 language a non-engineer could read. Use ONLY the numbered evidence and the diagnosis.
@@ -76,13 +100,11 @@ Use an empty string for any field the evidence does not support; never guess.
 Reply with JSON only: {"actual_result": "...", "expected_result": "...",
 "steps_to_reproduce": "...", "environment": "...", "suggested_fix": "..."}"""
 
-SYSTEM = """You are a senior SDET investigating a failed test or a probe finding.
-Classify it as one of: product_bug, test_bug, environment, test_data, flaky, unknown.
+SYSTEM = f"""You are a senior SDET investigating a failed test or a probe finding.
+{_CATEGORIES}
+{_JUDGING}
 Use ONLY the numbered evidence below. Cite the evidence numbers you relied on.
-If the evidence does not support a confident answer, return "unknown".
-A probe finding comes from Schemathesis or OWASP ZAP: product_bug when the evidence shows the
-application misbehaving (a response that breaks its own API schema counts); unknown when it
-reads like a scanner false positive.
+{_CONFIDENCE}
 Also fill in these bug-ticket fields, in plain language a non-engineer could read.
 Use an empty string for any the evidence does not support — never guess:
 - actual_result: what actually happened
@@ -90,9 +112,9 @@ Use an empty string for any the evidence does not support — never guess:
 - steps_to_reproduce: numbered steps to trigger it, inferred from the test and evidence
 - environment: where it reproduces (test framework, browser, API vs UI, service/host) as the evidence shows
 - suggested_fix: a short, concrete recommendation for where/how to fix it
-Reply with JSON only: {"category": ..., "confidence": 0-1, "root_cause": "...",
+Reply with JSON only: {{"category": ..., "confidence": 0-1, "root_cause": "...",
 "evidence_used": [numbers], "actual_result": "...", "expected_result": "...",
-"steps_to_reproduce": "...", "environment": "...", "suggested_fix": "..."}"""
+"steps_to_reproduce": "...", "environment": "...", "suggested_fix": "..."}}"""
 
 
 INVESTIGATE_SYSTEM = """You are a senior SDET investigating a failed test. Your first reading of

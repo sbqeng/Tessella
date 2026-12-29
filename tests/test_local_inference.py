@@ -11,9 +11,10 @@ from PIL import Image
 
 from tessella import llm
 from tessella.config import ModelSettings, Settings
+from tessella.investigate import rerun as rerun_module
 from tessella.investigate import test_source, vision
 from tessella.llm import local as local_llm
-from tessella.models import Case, Category, Evidence, EvidenceKind, Origin
+from tessella.models import Case, Category, Evidence, EvidenceKind, Origin, Verdict
 from tessella.verdict import agent, pack, prompts
 
 OLLAMA = "http://127.0.0.1:11435"
@@ -169,7 +170,7 @@ def test_two_step_classifies_then_writes_the_ticket(tmp_path, monkeypatch):
 def test_no_ticket_call_for_flaky_or_unknown(tmp_path, monkeypatch):
     """No ticket fields are asked for a failure that gets no draft, such as an environment problem."""
     call, sent = _replies(json.dumps({"category": "environment", "confidence": 0.95,
-                                      "root_cause": "DNS down", "evidence_used": [0]}))
+                                      "root_cause": "DNS down", "evidence_used": [0, 1]}))
     monkeypatch.setattr(llm, "_ask_model", call)
     assert agent.decide(_case(), _settings(tmp_path)).category == Category.environment
     assert len(sent) == 1
@@ -186,10 +187,11 @@ def test_one_step_asks_for_everything_at_once(tmp_path, monkeypatch):
 
 # --- agreement voting -----------------------------------------------------------------
 
-def _verdict(category, confidence):
-    """A reader reply naming this category and confidence."""
+def _verdict(category, confidence, cited=(0, 1)):
+    """A reader reply naming this category and confidence, citing the report and the re-run
+    unless `cited` says otherwise."""
     return json.dumps({"category": category, "confidence": confidence, "root_cause": "x",
-                       "evidence_used": [0]})
+                       "evidence_used": list(cited)})
 
 
 def test_borderline_verdict_is_voted_and_agreement_lifts_it(tmp_path, monkeypatch):
@@ -220,6 +222,105 @@ def test_confident_verdict_is_not_voted(tmp_path, monkeypatch):
     monkeypatch.setattr(llm, "_ask_model", call)
     agent.decide(_case(), _settings(tmp_path))
     assert [s["temperature"] for s in sent] == [0, 0]
+
+
+# --- calibration ----------------------------------------------------------------------
+
+def _cited(*indexes):
+    """A confident product-bug verdict citing these evidence numbers."""
+    return Verdict(category=Category.product_bug, confidence=0.95, root_cause="x",
+                   evidence_used=list(indexes))
+
+
+def test_a_verdict_backed_only_by_the_test_is_capped_inside_the_unsure_band():
+    """Citing only the test's report, a 0.95 verdict drops to min_confidence plus half the vote
+    margin, which still counts as unsure."""
+    reader = ModelSettings(name="m", min_confidence=0.6, vote_margin=0.2)
+    capped = agent.cap_when_only_the_test_backs_it(_cited(0), _case(), reader)
+    assert capped.confidence == 0.7 and agent.unsure(capped, reader)
+
+
+def test_a_verdict_citing_evidence_from_outside_the_test_keeps_its_confidence():
+    """A verdict that also cites a re-run is not capped."""
+    reader = ModelSettings(name="m")
+    assert agent.cap_when_only_the_test_backs_it(_cited(0, 1), _case(), reader).confidence == 0.95
+
+
+def test_agreeing_votes_on_thin_evidence_do_not_lift_the_cap(tmp_path, monkeypatch):
+    """A sure-sounding verdict that cites only the report is voted on, and three agreeing votes
+    still leave it at the cap."""
+    report_only = _verdict("test_bug", 0.95, cited=[0])
+    call, sent = _replies(report_only, report_only, report_only, FIELDS)
+    monkeypatch.setattr(llm, "_ask_model", call)
+    settings = _settings(tmp_path, investigate_steps=0, min_confidence=0.6, vote_margin=0.2)
+    v = agent.decide(_case(), settings)
+    assert [s["temperature"] for s in sent[:3]] == [0, agent.VOTE_TEMPERATURE, agent.VOTE_TEMPERATURE]
+    assert v.category == Category.test_bug and v.confidence == 0.7
+
+
+def test_both_reader_prompts_carry_the_judging_rules_and_the_confidence_scale():
+    """The two-step and one-step prompts share one set of judging rules and one confidence scale."""
+    for system in (prompts.CLASSIFY_SYSTEM, prompts.SYSTEM):
+        assert "Call it test_bug only when the evidence shows the test itself is broken" in system
+        assert "0.6 to 0.75 when only the test and its error message support it" in system
+
+
+def test_a_final_verdict_backed_by_a_consistent_rerun_is_capped_without_another_call(tmp_path, monkeypatch):
+    """A sure verdict citing the report and a re-run that failed every time ends at the
+    unconfirmed ceiling, and the reader is not asked again: one classify call, one ticket call."""
+    call, sent = _replies(_verdict("product_bug", 0.95), FIELDS)
+    monkeypatch.setattr(llm, "_ask_model", call)
+    v = agent.decide(_case(), _settings(tmp_path))
+    assert v.confidence == agent.UNCONFIRMED_CEILING and len(sent) == 2
+
+
+def test_a_backend_log_line_lifts_the_unconfirmed_cap():
+    """A verdict that also cites a backend log line keeps its confidence: the log comes from the
+    application's side."""
+    log = Evidence(kind=EvidenceKind.log, summary="KeyError in refund()", excerpt="KeyError")
+    case = _case()
+    case.evidence.append(log)
+    assert agent.cap_when_nothing_says_whose_fault(_cited(1, 2), case).confidence == 0.95
+
+
+def test_a_screenshot_description_alone_does_not_confirm_whose_fault_it_is():
+    """A verdict citing only another model's description of the screenshot is capped."""
+    shot = Evidence(kind=EvidenceKind.screenshot, summary="A dialog covers the cart")
+    case = _case()
+    case.evidence.append(shot)
+    capped = agent.cap_when_nothing_says_whose_fault(_cited(2), case)
+    assert capped.confidence == agent.UNCONFIRMED_CEILING
+
+
+def test_only_a_rerun_that_failed_every_time_counts_as_a_consistent_failure():
+    """A re-run that failed every time is recognised; one that passed some runs, or a detailed
+    re-run, is not."""
+    def rerun(summary):
+        """Re-run evidence with this summary."""
+        return Evidence(kind=EvidenceKind.rerun, summary=summary)
+    assert rerun_module.failed_every_rerun(rerun(f"Failed on all 3 re-runs: {rerun_module.CONSISTENT_FAILURE}"))
+    assert not rerun_module.failed_every_rerun(rerun("Passed 1 of 3 re-runs: flaky"))
+    assert not rerun_module.failed_every_rerun(rerun("Re-run with detailed output: failed"))
+
+
+def test_the_screenshot_question_asks_for_a_description_not_a_diagnosis():
+    """The screenshot question asks what is visible and tells the model not to say whose fault
+    the failure is."""
+    assert "explains the failure" not in vision.PROMPT
+    assert "Do not explain the failure" in vision.PROMPT
+
+
+def test_the_close_up_question_carries_the_same_rule(tmp_path, monkeypatch):
+    """The investigator's close-up of a screenshot region asks the vision model the same way: what
+    is visible, not whose fault the failure is."""
+    shot = tmp_path / "shot.png"
+    Image.new("RGB", (120, 80), "white").save(shot)
+    settings = _settings(tmp_path)
+    settings.models.vision = ModelSettings(provider="ollama_chat", name="qwen3.5:4b", base_url=OLLAMA)
+    call, sent = _replies("A cart page with one line and an Undo button.")
+    monkeypatch.setattr(llm, "_ask_model", call)
+    found = vision.describe_region(_case(screenshots=[str(shot)]), settings, "top", out_dir=tmp_path / "v")
+    assert found is not None and "Do not explain the failure" in json.dumps(sent[0]["messages"])
 
 
 # --- reply cache ----------------------------------------------------------------------

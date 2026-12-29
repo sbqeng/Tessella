@@ -6,6 +6,10 @@ min_confidence becomes `unknown` and is shown in the queue, never drafted.
 The reader replies against a JSON schema (enforced by local servers), with one repair
 retry. By default it classifies first and writes ticket fields in a second call, only for
 product and test bugs. A verdict near min_confidence is sampled again and the majority wins.
+A verdict backed only by the test's own report and source is capped inside that band, so the
+reader investigates and votes before such a verdict is trusted. A final verdict whose evidence
+shows the failure is real but not whose fault it is (a re-run that failed every time, a
+screenshot description) is capped at UNCONFIRMED_CEILING, without any further call.
 """
 
 from __future__ import annotations
@@ -21,14 +25,63 @@ from tessella import llm
 from tessella.collect.findings import CERTAIN
 from tessella.config import ModelSettings, Settings
 from tessella.investigate import tools
+from tessella.investigate.rerun import failed_every_rerun
 from tessella.llm import DataClass, PolicyViolation
-from tessella.models import Case, Category, EvidenceKind, Verdict
+from tessella.models import Case, Category, Evidence, EvidenceKind, Verdict
 from tessella.safety.fail_open import contained, quietly
 from tessella.verdict import prompts
 from tessella.verdict.budget import Budget, BudgetExceeded
 from tessella.verdict.pack import budget_chars
 
 VOTE_TEMPERATURE = 0.7  # enough spread to show whether the first answer was a coin toss
+# Evidence that only repeats what the test says: the report's error and the test's own source.
+TEST_SIDE = frozenset({EvidenceKind.report, EvidenceKind.test_source})
+# The highest confidence a verdict keeps when nothing it cites says whose fault the failure is.
+# It sits above the unsure band on purpose: it makes the number honest without extra model calls.
+UNCONFIRMED_CEILING = 0.8
+
+
+def _cited(verdict: Verdict, case: Case) -> list[Evidence]:
+    """The evidence items the verdict cites that exist in the case."""
+    return [case.evidence[i] for i in verdict.evidence_used if 0 <= i < len(case.evidence)]
+
+
+def _at_most(verdict: Verdict, ceiling: float) -> Verdict:
+    """The verdict with its confidence lowered to `ceiling` when it is higher."""
+    if verdict.confidence <= ceiling:
+        return verdict
+    return verdict.model_copy(update={"confidence": ceiling})
+
+
+def _from_the_test(evidence: Evidence) -> bool:
+    """Is this evidence only the test's own report or source?"""
+    return evidence.kind in TEST_SIDE
+
+
+def _says_nothing_about_fault(evidence: Evidence) -> bool:
+    """Does this evidence leave open whether the application or the test is wrong? The test's own
+    material, a re-run that failed every time (the failure is real, not whose it is) and another
+    model's description of the screenshot."""
+    return (_from_the_test(evidence) or failed_every_rerun(evidence)
+            or evidence.kind == EvidenceKind.screenshot)
+
+
+def cap_when_only_the_test_backs_it(verdict: Verdict, case: Case, reader: ModelSettings) -> Verdict:
+    """A verdict that cites nothing but the test's own report and source, capped just inside the
+    unsure band (min_confidence + half the vote margin). Small models say 0.95 whatever backs
+    them; the cap makes the reader look for more evidence and vote before it is trusted."""
+    if not all(_from_the_test(e) for e in _cited(verdict, case)):
+        return verdict
+    return _at_most(verdict, round(reader.min_confidence + reader.vote_margin / 2, 2))
+
+
+def cap_when_nothing_says_whose_fault(verdict: Verdict, case: Case) -> Verdict:
+    """A final verdict whose evidence shows the failure is real but not whether the application or
+    the test is at fault, capped at UNCONFIRMED_CEILING. Applied after investigating and voting,
+    so it adds no model call; a backend log, a diff or a pixel difference lifts the cap."""
+    if not all(_says_nothing_about_fault(e) for e in _cited(verdict, case)):
+        return verdict
+    return _at_most(verdict, UNCONFIRMED_CEILING)
 
 
 def enforce(v: Verdict, case: Case, min_confidence: float) -> Verdict:
@@ -115,7 +168,9 @@ class _Reader:
         request = llm.Prompt(system, pack, _data_classes(self.case), temperature=temperature)
         reply, raw, tokens = llm.complete_json("reader", self.settings, request, schema, prompts.coerce)
         self.budget.spend(tokens)
-        return (Verdict(**reply.model_dump()) if reply else None), raw
+        if reply is None:
+            return None, raw
+        return cap_when_only_the_test_backs_it(Verdict(**reply.model_dump()), self.case, self.model), raw
 
     def judge(self, rerun: bool) -> Verdict:
         """Ask, investigate while unsure, and vote: the reader's verdict, checked by `enforce`."""
@@ -124,7 +179,10 @@ class _Reader:
             return Verdict(category=Category.unknown, confidence=0.0,
                            root_cause=f"Unparseable model reply: {raw[:200]}")
         verdict = self.investigate(first, rerun)
-        return enforce(self.vote(verdict), self.case, self.model.min_confidence)
+        # Agreeing samples of the same thin evidence are not proof: cap the majority's lift too.
+        voted = cap_when_only_the_test_backs_it(self.vote(verdict), self.case, self.model)
+        honest = cap_when_nothing_says_whose_fault(voted, self.case)
+        return enforce(honest, self.case, self.model.min_confidence)
 
     def vote(self, first: Verdict) -> Verdict:
         """Ask again when the first answer sits near the threshold, and let the majority win."""

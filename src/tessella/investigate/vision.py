@@ -19,12 +19,17 @@ from tessella.llm import DataClass
 from tessella.models import Case, Evidence, EvidenceKind
 
 _READER_ROLE = "You are a careful QA engineer reading test failure screenshots."
+# The reader model decides whose fault a failure is; the vision model only reports what is on
+# screen. A description that diagnoses gets cited by the reader as if it were proof.
+_ONLY_WHAT_IS_VISIBLE = """Do not explain the failure or say whether the application or the test is
+wrong: no "because", no "this suggests", no guesses about what happened before or after the
+screenshot. If nothing on the screen looks wrong, say so plainly."""
 PROMPT = """You see the screenshot taken when an automated UI test failed.
 Test: {title}
 Failure message: {message}
-Describe in at most three short sentences what on the screen explains the failure
-(blocking dialogs, error messages, missing or disabled elements, wrong page, empty data).
-Do not guess beyond what is visible."""
+Describe only what is visible, in at most four short sentences: which page or screen this is,
+the items shown and how many, the exact text of any message, and any dialog with its buttons.
+""" + _ONLY_WHAT_IS_VISIBLE
 
 CROP_NOTE = """The second image is a close-up of the region that changed since the last green
 run; look there first."""
@@ -137,7 +142,7 @@ def describe_region(case: Case, settings: Settings, spec: str, approver=None,
     question = (f"This is the {spec} region of the screenshot taken when this test failed.\n"
                 f"Test: {case.title}\nFailure message: {case.message[:300]}\n"
                 "Describe in at most three short sentences what is visible here: text, "
-                "messages, buttons and their state. Do not guess beyond what is visible.")
+                f"messages, buttons and their state.\n{_ONLY_WHAT_IS_VISIBLE}")
     text, _ = llm.complete("vision", settings, llm.Prompt(
         _READER_ROLE, question, [DataClass.screenshots], images=[str(path)], approver=approver))
     text = text.strip()
