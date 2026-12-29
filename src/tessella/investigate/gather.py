@@ -12,7 +12,7 @@ from tessella.config import Settings
 from tessella.investigate import git_diff, preflight
 from tessella.investigate.logs import log_evidence
 from tessella.investigate.rerun import rerun as rerun_test
-from tessella.investigate.test_source import test_source_evidence
+from tessella.investigate.test_source import helper_evidence, test_source_evidence
 from tessella.investigate.vision import describe
 from tessella.investigate.visual import visual_evidence
 from tessella.models import Case, Evidence, Origin
@@ -93,6 +93,7 @@ def gather(lead: Case, settings: Settings, rerun: bool, green: str | None = None
                                         repo=settings.inputs.repo))
     _visual_diff(lead)
     _add(lead, test_source_evidence(lead, settings.inputs.repo, redact_keys=settings.redact))
+    lead.evidence.extend(helper_evidence(lead, settings.inputs.repo, redact_keys=settings.redact))
     _logs(lead, settings)
     if green:
         _add(lead, git_diff.for_case(lead, settings.inputs.repo, green))

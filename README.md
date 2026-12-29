@@ -89,7 +89,7 @@ Absolutely free and open source (Apache-2.0). No tokens, no rate limits, no subs
 **And everything around it:**
 
 - 🧩 **One cluster, not thirty conversations.** When 30 tests fail for one reason, you get one cluster and one ticket.
-- 🔁 **Flaky or real, settled by evidence.** It re-runs each failure before it says a word, then reads Allure, Playwright and pytest-html reports, screenshots, logs, test source and the git diff by itself.
+- 🔁 **Flaky or real, settled by evidence.** It re-runs each failure before it says a word, then reads Allure, Playwright and pytest-html reports, screenshots, logs, test source (with the helpers it went through) and the git diff by itself.
 - 🧠 **Remembers across runs.** A rejected failure stays rejected, and is checked again only when new evidence shows up. Decisions are committed to the repository, so the whole team shares them.
 - 🎫 **Knows your Jira board.** Before drafting, it says *already on the board as KAN-8*, *probably a duplicate* or *new, drafted*. Nothing is filed until a person approves it.
 - 🎯 **The same answer every time, and measurable.** Prompts are pinned, replies cached, and `tessella eval` scores the model on your own labelled failures.
