@@ -17,6 +17,9 @@ from tessella.safety.redact import redact_text
 _PY_FRAME = re.compile(r'File "([^"]+)", line (\d+)')
 _JS_FRAME = re.compile(r"([\w./\\-]+\.(?:ts|tsx|js|jsx|mjs|cjs|py)):(\d+)")
 _DOTTED = re.compile(r"^[\w.]+$")
+_INSTALLED = frozenset({"site-packages", "node_modules", "venv", ".venv"})  # not the team's code
+MOST_HELPERS = 2  # the deepest ones: where it broke, and what called that
+HELPER_CONTEXT = 8  # lines either side: about one short helper
 
 
 def _test_file(case: Case, repo: Path) -> Path | None:
@@ -70,6 +73,42 @@ def test_source_evidence(case: Case, repo: str | Path = ".", context: int = 20,
     return _TestFile(path, repo, redact_keys or []).excerpt(line, context, "the line the test failed on")
 
 
+def helper_evidence(case: Case, repo: str | Path = ".",
+                    redact_keys: list[str] | None = None) -> list[Evidence]:
+    """The test helpers (page objects, fixtures, clients) the failure passed through, deepest
+    first. A check or a selector that lives in a helper is as much the test's claim as its own
+    lines. Only files in the test's own top folder count, so application code is never taken
+    for test code."""
+    repo = Path(repo)
+    test = _test_file(case, repo)
+    if test is None:
+        return []
+    root = repo.resolve()
+    folder = root / test.relative_to(root).parts[0]
+    found = [_TestFile(path, repo, redact_keys or []).excerpt(
+                 line, HELPER_CONTEXT, "a helper the failure passed through")
+             for path, line in _helper_frames(case.stack, root, folder, test)]
+    return [evidence for evidence in found if evidence is not None][:MOST_HELPERS]
+
+
+def _helper_frames(stack: str, root: Path, folder: Path, test: Path) -> list[tuple[Path, int]]:
+    """The stack's places inside `folder` other than the test file itself, deepest first.
+    Stacks list the deepest call last in Python and first in JavaScript."""
+    python = _PY_FRAME.findall(stack)
+    frames = python or _JS_FRAME.findall(stack)
+    deepest_last = bool(python) or all(name.endswith(".py") for name, _ in frames)
+    places = [((root / name).resolve(), int(line)) for name, line in frames]
+    helpers = [(path, line) for path, line in places
+               if path != test and _is_team_file(path, folder)]
+    return list(dict.fromkeys(helpers[::-1] if deepest_last else helpers))
+
+
+def _is_team_file(path: Path, folder: Path) -> bool:
+    """Is this a file the team wrote, inside `folder`? Installed packages do not count."""
+    return (path.is_relative_to(folder) and path.is_file()
+            and not _INSTALLED.intersection(path.parts))
+
+
 def around(case: Case, repo: str | Path, line: int, context: int = 30,
            redact_keys: list[str] | None = None) -> Evidence | None:
     """Any part of the failing test's file, for the investigator's test_source tool."""
@@ -99,6 +138,6 @@ class _TestFile:
         width = len(str(last))
         numbered = "\n".join(f"{'>' if n == line else ' '} {n:>{width}} | {lines[n - 1]}"
                              for n in range(first, last + 1))
-        rel = self.path.relative_to(self.repo.resolve())
+        rel = self.path.resolve().relative_to(self.repo.resolve())
         return Evidence(kind=EvidenceKind.test_source, summary=f"Test source around {rel}:{line}, {why}",
                         excerpt=redact_text(numbered, self.redact_keys), ref=f"{rel}:{line}")

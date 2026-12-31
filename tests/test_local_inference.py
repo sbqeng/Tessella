@@ -546,3 +546,18 @@ def test_vision_images_are_scaled_and_the_changed_region_cropped(tmp_path):
     sizes = [Image.open(p).size for p in paths]
     assert sizes[0][0] == 1024 and sizes[0][1] in (682, 683)
     assert len(paths) == 2 and max(sizes[1]) <= 1024
+
+
+def test_helpers_the_failure_passed_through_are_shown_deepest_first(tmp_path):
+    """A failure inside a page object brings that helper's code, never app or installed code."""
+    for name in ("tests/test_pay.py", "tests/pages/pay.py", "tests/pages/base.py",
+                 "shop/app.py", "tests/venv/lib.py"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text("first\nsecond\nthird\n")
+    stack = ("tests/test_pay.py:2: in test_pay\ntests/pages/base.py:1: in open\n"
+             "tests/venv/lib.py:1: in wait\nshop/app.py:1: in charge\ntests/pages/pay.py:3: AssertionError")
+    case = Case(id="c1", origin=Origin.test_failure, title="pay", test_id="tests/test_pay.py::test_pay",
+                stack=stack)
+    found = test_source.helper_evidence(case, tmp_path)
+    assert [ev.ref for ev in found] == ["tests/pages/pay.py:3", "tests/pages/base.py:1"]
+    assert "> 3 | third" in found[0].excerpt
